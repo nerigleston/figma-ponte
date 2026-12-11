@@ -52,11 +52,14 @@ case "${1:-}" in
     curl -s "$URL/status"; echo ;;
   run)
     shift
-    if [ "${1:-}" = "-f" ]; then codigo="$(cat "$2")"
-    elif [ -n "${1:-}" ]; then codigo="$1"
-    else codigo="$(cat)"; fi
+    # o código vai por arquivo (@) e não como argumento: scripts com SVG embutido passam do limite de argumentos do sistema
+    tmp="$(mktemp)"
+    if [ "${1:-}" = "-f" ]; then cat "$2" >"$tmp"
+    elif [ -n "${1:-}" ]; then printf '%s' "$1" >"$tmp"
+    else cat >"$tmp"; fi
     garantir_servidor
-    curl -s --max-time 130 -X POST --data-binary "$codigo" "$URL/run"; echo ;;
+    curl -s --max-time 300 -X POST --data-binary @"$tmp" "$URL/run"; echo
+    rm -f "$tmp" ;;
   token)
     mkdir -p "$(dirname "$ENVF")"
     read -rsp "Cole o token pessoal do Figma (não aparece na tela): " tk; echo
