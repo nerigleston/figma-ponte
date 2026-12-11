@@ -8,6 +8,11 @@
 #   FIGMA_ARQUIVO=Nome figma run ...    escolhe o arquivo quando há plugin aberto em mais de um
 #   figma servidor | parar               sobe em primeiro plano / derruba o servidor
 #
+# Agentes (Claude Code, Codex, Cursor) pelo servidor MCP mcp.ts:
+#   figma instalar [claude|codex|cursor|todos]   registra o MCP figma-ponte na configuração global de cada um
+#   figma desinstalar [claude|codex|cursor|todos]
+#   figma mcp                            roda o servidor MCP (stdio); é o que os agentes chamam
+#
 # Conta via API REST (precisa de token: figma token):
 #   figma eu                             quem está autenticado
 #   figma pastas [time]                  pastas (projetos) de um time; time = ID ou URL do time
@@ -61,6 +66,50 @@ case "${1:-}" in
     garantir_servidor
     curl -s --max-time 300 -X POST --data-binary @"$tmp" "$URL/run${FIGMA_ARQUIVO:+?arquivo=$(printf %s "$FIGMA_ARQUIVO" | jq -sRr @uri)}"; echo
     rm -f "$tmp" ;;
+  mcp) exec bun "$DIR/mcp.ts" ;;
+  instalar|desinstalar)
+    acao="$1"; alvo="${2:-todos}"
+    BUN="$(command -v bun)"; [ -n "$BUN" ] || { echo "Bun não encontrado no PATH"; exit 1; }
+    # caminho absoluto do bun: o Cursor e outros apps de interface não leem o PATH do shell
+    for ag in claude codex cursor; do
+      [ "$alvo" = todos ] || [ "$alvo" = "$ag" ] || continue
+      case "$ag" in
+        claude)
+          command -v claude >/dev/null || { echo "claude: não instalado, pulei"; continue; }
+          claude mcp remove -s user figma-ponte >/dev/null 2>&1 || true
+          if [ "$acao" = instalar ]; then claude mcp add -s user figma-ponte -- "$BUN" "$DIR/mcp.ts" >/dev/null && echo "claude: ok (escopo do usuário)"; else echo "claude: removido"; fi ;;
+        codex)
+          command -v codex >/dev/null || { echo "codex: não instalado, pulei"; continue; }
+          codex mcp remove figma-ponte >/dev/null 2>&1 || true
+          if [ "$acao" = instalar ]; then
+            codex mcp add figma-ponte -- "$BUN" "$DIR/mcp.ts" >/dev/null
+            # scripts grandes passam do limite padrão de 60 s por chamada
+            python3 -I - "$HOME/.codex/config.toml" <<'PY'
+import sys, re
+p = sys.argv[1]; s = open(p).read()
+cab = "[mcp_servers.figma-ponte]"
+i = s.find(cab)
+if i >= 0 and "tool_timeout_sec" not in s[i:].split("\n[", 1)[0]:
+    j = s.find("\n", i) + 1
+    s = s[:j] + "tool_timeout_sec = 300\n" + s[j:]
+    open(p, "w").write(s)
+PY
+            echo "codex: ok (~/.codex/config.toml)"
+          else echo "codex: removido"; fi ;;
+        cursor)
+          [ -d "$HOME/.cursor" ] || { echo "cursor: pasta ~/.cursor não existe, pulei"; continue; }
+          python3 -I - "$HOME/.cursor/mcp.json" "$acao" "$BUN" "$DIR/mcp.ts" <<'PY'
+import sys, json, os
+p, acao, bun, mcp = sys.argv[1:5]
+d = json.load(open(p)) if os.path.exists(p) and os.path.getsize(p) else {}
+srv = d.setdefault("mcpServers", {})
+if acao == "instalar": srv["figma-ponte"] = {"command": bun, "args": [mcp]}
+else: srv.pop("figma-ponte", None)
+json.dump(d, open(p, "w"), indent=2, ensure_ascii=False); open(p, "a").write("\n")
+PY
+          [ "$acao" = instalar ] && echo "cursor: ok (~/.cursor/mcp.json; reabra o Cursor)" || echo "cursor: removido" ;;
+      esac
+    done ;;
   token)
     mkdir -p "$(dirname "$ENVF")"
     read -rsp "Cole o token pessoal do Figma (não aparece na tela): " tk; echo
@@ -72,7 +121,7 @@ case "${1:-}" in
     echo "Salvo em $ENVF"
     bun "$DIR/rest.ts" eu ;;
   ""|-h|--help|ajuda)
-    sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
+    awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0" ;;
   *)
     exec bun "$DIR/rest.ts" "$@" ;;
 esac

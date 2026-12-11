@@ -1,6 +1,6 @@
 # figma-ponte
 
-Controla o Figma pelo terminal, sem o MCP oficial. Serve para você (ou um agente como o Claude Code) criar e editar artes no arquivo aberto, exportar PNG e ler a conta pela API REST.
+Controla o Figma pelo terminal, sem o MCP oficial do Figma. Serve para você ou um agente (Claude Code, Codex, Cursor) criar e editar artes no arquivo aberto, exportar PNG e ler a conta pela API REST. Os agentes usam um servidor MCP próprio, que vem junto.
 
 Foi com isso que montei carrosséis de Instagram inteiros pelo terminal: o agente escreve um script, roda, exporta o PNG, olha o resultado e corrige.
 
@@ -14,7 +14,9 @@ São duas vias independentes:
 | API REST | Listar pastas e arquivos, exportar, comentar, ver versões | Token pessoal do Figma |
 
 ```
-terminal ──POST /run──▶ servidor.ts (127.0.0.1:3055) ──WebSocket──▶ plugin no Figma ──▶ Plugin API
+terminal (figma run) ─┐
+                      ├─POST /run─▶ servidor.ts (127.0.0.1:3055) ──WebSocket──▶ plugin no Figma ──▶ Plugin API
+agente (mcp.ts) ──────┘
 ```
 
 O comando `figma run` manda um trecho de JavaScript para o servidor local. O plugin, aberto dentro do arquivo, recebe o código, executa com acesso à [Plugin API](https://www.figma.com/plugin-docs/api/api-reference/) e devolve o resultado em JSON. O servidor só escuta em `127.0.0.1`.
@@ -161,9 +163,42 @@ Tirar o fundo liso de um mascote ou logo:
 uv run --with pillow python scripts/sem_fundo.py entrada.png saida.png
 ```
 
-## Usar com o Claude Code
+## Usar com agentes (Claude Code, Codex, Cursor)
 
-Copie `docs/GUIA-CLAUDE.md` para a memória ou para o `CLAUDE.md` do seu projeto. Ele explica ao agente como conectar, os comandos e os tropeços de auto layout que custaram tempo. Copie também `docs/checklist-design-instagram.md` se quiser que ele revise as artes antes de entregar.
+O `mcp.ts` é um servidor MCP (stdio, sem dependências) com quatro ferramentas:
+
+| Ferramenta | O que faz |
+|---|---|
+| `figma_status` | Diz se o plugin está conectado, o arquivo e a página. Sobe o servidor local se precisar. |
+| `figma_run` | Executa JavaScript da Plugin API no arquivo aberto (`codigo`; `arquivo` opcional quando há plugin aberto em mais de um). |
+| `figma_ver` | Exporta um nó como PNG e devolve a imagem para o agente olhar (`no` = ID ou nome; vazio = seleção). `salvar` grava em disco também. |
+| `figma_rest` | Roda os comandos da API REST (`args`, por exemplo `["arquivo", "<url>"]`). |
+
+O servidor também manda ao agente, na conexão, as regras básicas (abrir o plugin, APIs assíncronas, conferir a imagem).
+
+### Registrar
+
+```bash
+figma instalar            # Claude Code, Codex e Cursor, os que estiverem instalados
+figma instalar codex      # só um
+figma desinstalar cursor
+```
+
+O que ele faz em cada um (dá para fazer à mão também):
+
+- **Claude Code:** `claude mcp add -s user figma-ponte -- <bun> ~/figma-ponte/mcp.ts`.
+- **Codex:** `codex mcp add figma-ponte -- <bun> ~/figma-ponte/mcp.ts` e `tool_timeout_sec = 300` na seção `[mcp_servers.figma-ponte]` do `~/.codex/config.toml`, porque scripts grandes passam do limite padrão.
+- **Cursor:** a entrada `figma-ponte` em `~/.cursor/mcp.json`. Reabra o Cursor depois.
+
+O caminho do Bun vai absoluto, porque apps de interface como o Cursor não leem o PATH do shell.
+
+### Instruções para o agente
+
+- `AGENTS.md`: lido pelo Codex e pelo Cursor. O `CLAUDE.md` só importa esse arquivo, para o Claude Code ler o mesmo.
+- `.cursor/rules/figma-ponte.mdc`: regra do Cursor com o resumo das ferramentas.
+- `docs/GUIA-AGENTE.md`: o guia completo, com os tropeços de auto layout. Copie para o `AGENTS.md` ou `CLAUDE.md` de outro projeto onde for criar artes. Copie também `docs/checklist-design-instagram.md` se quiser que o agente revise as artes antes de entregar.
+
+Agentes que rodam shell também podem usar o comando `figma` direto, sem MCP.
 
 Um pedido que funciona bem: "Abra o `figma status`, veja os frames da página, me mostre os tópicos do carrossel sobre X e, quando eu aprovar, monte no Figma seguindo o padrão do frame Y. Exporte e confira cada slide."
 
@@ -172,16 +207,19 @@ Um pedido que funciona bem: "Abra o `figma status`, veja os frames da página, m
 ```
 figma            CLI em bash (ponto de entrada)
 servidor.ts      servidor local: POST /run, GET /status, WebSocket /ws
+mcp.ts           servidor MCP (stdio) para Claude Code, Codex e Cursor
+AGENTS.md        instruções para agentes (CLAUDE.md importa este)
+.cursor/rules/   regra do Cursor
 rest.ts          comandos da API REST
 plugin/          plugin de desenvolvimento (manifest.json, code.js, ui.html)
 exemplos/        scripts de carrossel
 scripts/         utilitários de imagem
-docs/            guia para o agente e checklist de design
+docs/            guia para agentes (GUIA-AGENTE.md) e checklist de design
 ```
 
 ## Segurança
 
-- O plugin executa qualquer JavaScript que chegar pelo servidor local. O servidor escuta só em `127.0.0.1`, mas qualquer programa na sua máquina consegue chamar a porta 3055 enquanto ele estiver no ar. Feche o plugin ou rode `figma parar` quando não estiver usando.
+- O plugin executa qualquer JavaScript que chegar pelo servidor local, venha do terminal ou de um agente pelo MCP. Nos agentes, deixe a aprovação de `figma_run` ligada se quiser revisar o código antes. O servidor escuta só em `127.0.0.1`, mas qualquer programa na sua máquina consegue chamar a porta 3055 enquanto ele estiver no ar. Feche o plugin ou rode `figma parar` quando não estiver usando.
 - O token fica em `~/.config/figma/env`, fora do repositório. Não cole o token em chat, script ou commit.
 
 ## Licença

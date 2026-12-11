@@ -1,8 +1,18 @@
 # Guia para o agente: Figma pelo terminal (figma-ponte)
 
-Cole este arquivo na memória do Claude Code ou no `CLAUDE.md` do projeto. Ajuste os caminhos se o repositório não estiver em `~/figma-ponte`.
+Vale para qualquer agente: Claude Code, Codex, Cursor ou outro. Há dois jeitos de usar a ponte, e as regras abaixo valem para os dois:
 
-Use o comando `figma`. Rodar `figma` sem argumentos mostra a ajuda.
+- **Ferramentas MCP** (`figma_status`, `figma_run`, `figma_ver`, `figma_rest`), depois de `figma instalar`. É o caminho mais simples: `figma_ver` devolve a imagem do quadro direto para o agente olhar.
+- **Comando `figma` no terminal**, para agentes que rodam shell. Rodar `figma` sem argumentos mostra a ajuda.
+
+Ajuste os caminhos se o repositório não estiver em `~/figma-ponte`.
+
+| MCP | Terminal |
+|---|---|
+| `figma_status` | `figma status` |
+| `figma_run` com `codigo` e `arquivo` | `FIGMA_ARQUIVO=Nome figma run -f script.js` |
+| `figma_ver` com `no` | `exportAsync` + `base64Encode` num `figma run`, decodificado em disco |
+| `figma_rest` com `args` | `figma eu`, `figma arquivo <url>`, `figma exportar ...` |
 
 ## Duas vias
 
@@ -12,7 +22,7 @@ Use o comando `figma`. Rodar `figma` sem argumentos mostra a ajuda.
 - Precisa do Figma desktop com o arquivo aberto e a janelinha do plugin aberta: Plugins → Development → Ponte Terminal, ou `⌥⌘P`. O plugin fecha ao trocar de arquivo. Se `conectado:false`, peça ao usuário para abrir.
 - O plugin age como a conta logada no app, não pelo token.
 - `documentAccess: dynamic-page`: use APIs assíncronas (`getNodeByIdAsync`, `figma.loadAllPagesAsync()`, `setCurrentPageAsync`). Carregue a fonte antes de editar texto: `await figma.loadFontAsync(t.fontName)`.
-- Ver o resultado: `n.exportAsync({format:"PNG", constraint:{type:"SCALE", value:0.4}})` + `figma.base64Encode(bytes)`. Decodifique com python num diretório temporário e abra a imagem. Funciona sem token.
+- Ver o resultado: pelo MCP, `figma_ver` com o ID ou o nome do quadro. Pelo terminal, `n.exportAsync({format:"PNG", constraint:{type:"SCALE", value:0.4}})` + `figma.base64Encode(bytes)`. Decodifique com python num diretório temporário e abra a imagem. Funciona sem token.
 
 **2. Conta (ler, exportar, comentar): API REST**
 - Token em `~/.config/figma/env` (`FIGMA_TOKEN`; outras contas em `FIGMA_TOKEN_<NOME>`, usadas com `--conta <nome>`). Nunca mostre o token.
