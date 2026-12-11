@@ -1,0 +1,11 @@
+---
+description: Como usar o figma-ponte (ferramentas MCP figma_status, figma_run, figma_ver, figma_rest) para criar e editar artes no Figma desktop
+alwaysApply: false
+---
+
+Use as ferramentas MCP do servidor `figma-ponte`. As regras completas estão em `AGENTS.md` e `docs/GUIA-AGENTE.md`.
+
+- Comece com `figma_status`. Se `conectado:false`, peça para abrir o plugin Ponte Terminal no arquivo (`⌥⌘P`).
+- `figma_run` executa JavaScript da Plugin API numa função async (`return` devolve, `log()` imprime). Use as APIs assíncronas (`getNodeByIdAsync`, `loadAllPagesAsync`) e carregue a fonte antes de editar texto.
+- Com plugin aberto em mais de um arquivo, passe `arquivo` com o nome exato.
+- Depois de cada mudança, chame `figma_ver` no quadro e confira a imagem.
