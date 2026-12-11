@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<body style="font: 12px -apple-system, sans-serif; margin: 10px; color: var(--figma-color-text, #333)">
+  <div id="st">Conectando ao terminal…</div>
+  <div id="ult" style="opacity:.6; margin-top:6px"></div>
+<script>
+  const URL_WS = 'ws://localhost:3055/ws';
+  const st = document.getElementById('st');
+  const ult = document.getElementById('ult');
+  let ws = null;
+  let execucoes = 0;
+
+  function conectar() {
+    ws = new WebSocket(URL_WS);
+    ws.onopen = () => {
+      st.textContent = '● Conectado ao terminal';
+      parent.postMessage({ pluginMessage: { type: 'conectado' } }, '*');
+    };
+    ws.onclose = () => {
+      st.textContent = '○ Sem servidor. Rode: figma servidor';
+      setTimeout(conectar, 2000);
+    };
+    ws.onerror = () => {};
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'run') {
+        execucoes++;
+        ult.textContent = execucoes + ' comando(s) executado(s)';
+        parent.postMessage({ pluginMessage: msg }, '*');
+      }
+    };
+  }
+
+  // Mensagens do code.js vão para o servidor
+  window.onmessage = (ev) => {
+    const msg = ev.data.pluginMessage;
+    if (msg && ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  };
+
+  conectar();
+</script>
+</body>
+</html>

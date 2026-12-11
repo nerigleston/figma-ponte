@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Controla o Figma pelo terminal.
+#
+# Canvas (precisa do plugin "Ponte Terminal" aberto no arquivo):
+#   figma status                         arquivo e página abertos, se o plugin está conectado
+#   figma run 'código'                   executa JS da Plugin API ("return" devolve valor, log() imprime)
+#   figma run -f script.js               executa um arquivo (ou leia do stdin: echo '...' | figma run)
+#   figma servidor | parar               sobe em primeiro plano / derruba o servidor
+#
+# Conta via API REST (precisa de token: figma token):
+#   figma eu                             quem está autenticado
+#   figma pastas [time]                  pastas (projetos) de um time; time = ID ou URL do time
+#   figma subpastas <pasta>              subpastas
+#   figma arquivos <pasta>               arquivos de uma pasta
+#   figma arquivo <url|chave>            páginas e frames com IDs
+#   figma nos <url|chave> [ids] [prof]   JSON dos nós (aceita URL com node-id)
+#   figma exportar <url|chave> [ids] [png|svg|jpg|pdf] [escala] [pasta]
+#   figma comentarios <url|chave>        lista comentários
+#   figma comentar <url|chave> "texto" [responder_a_id]
+#   figma versoes <url|chave>            histórico de versões
+#   figma abrir <url|chave>              abre no Figma desktop
+#   figma api <caminho> [método] [json]  chamada crua (ex.: /v1/files/KEY/components)
+#   Acrescente --json para a resposta bruta e --conta <nome> para outra conta (ex.: --conta trabalho).
+
+set -euo pipefail
+DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+URL="http://127.0.0.1:3055"
+LOG="${TMPDIR:-/tmp}/figma-ponte.log"
+PIDF="${TMPDIR:-/tmp}/figma-ponte.pid"
+ENVF="$HOME/.config/figma/env"
+
+no_ar() { curl -s -o /dev/null --max-time 1 "$URL/status"; }
+
+garantir_servidor() {
+  no_ar && return
+  nohup bun "$DIR/servidor.ts" >"$LOG" 2>&1 &
+  echo $! >"$PIDF"
+  for _ in $(seq 20); do no_ar && break; sleep 0.2; done
+  # dá tempo ao plugin aberto de reconectar (ele tenta a cada 2 s)
+  for _ in $(seq 15); do
+    curl -s "$URL/status" | grep -q '"conectado":true' && return
+    sleep 0.2
+  done
+}
+
+case "${1:-}" in
+  servidor) exec bun "$DIR/servidor.ts" ;;
+  parar)
+    [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null && rm -f "$PIDF" && echo "parado" || echo "não estava rodando" ;;
+  status)
+    garantir_servidor
+    curl -s "$URL/status"; echo ;;
+  run)
+    shift
+    if [ "${1:-}" = "-f" ]; then codigo="$(cat "$2")"
+    elif [ -n "${1:-}" ]; then codigo="$1"
+    else codigo="$(cat)"; fi
+    garantir_servidor
+    curl -s --max-time 130 -X POST --data-binary "$codigo" "$URL/run"; echo ;;
+  token)
+    mkdir -p "$(dirname "$ENVF")"
+    read -rsp "Cole o token pessoal do Figma (não aparece na tela): " tk; echo
+    read -rp "ID ou URL do time padrão (Enter para pular): " tm
+    tm="$(echo "$tm" | sed -E 's#.*/team/([0-9]+).*#\1#')"
+    umask 077
+    { echo "FIGMA_TOKEN=$tk"; [ -n "$tm" ] && echo "FIGMA_TEAM=$tm"; } >"$ENVF"
+    chmod 600 "$ENVF"
+    echo "Salvo em $ENVF"
+    bun "$DIR/rest.ts" eu ;;
+  ""|-h|--help|ajuda)
+    sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)
+    exec bun "$DIR/rest.ts" "$@" ;;
+esac

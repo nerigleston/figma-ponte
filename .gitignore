@@ -1,0 +1,7 @@
+# conteúdo de cliente: fica só na máquina
+exemplos/pecgestor-specs/
+.DS_Store
+node_modules/
+*.log
+.env
+env
