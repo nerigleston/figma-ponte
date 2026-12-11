@@ -5,6 +5,7 @@
 #   figma status                         arquivo e página abertos, se o plugin está conectado
 #   figma run 'código'                   executa JS da Plugin API ("return" devolve valor, log() imprime)
 #   figma run -f script.js               executa um arquivo (ou leia do stdin: echo '...' | figma run)
+#   FIGMA_ARQUIVO=Nome figma run ...    escolhe o arquivo quando há plugin aberto em mais de um
 #   figma servidor | parar               sobe em primeiro plano / derruba o servidor
 #
 # Conta via API REST (precisa de token: figma token):
@@ -58,7 +59,7 @@ case "${1:-}" in
     elif [ -n "${1:-}" ]; then printf '%s' "$1" >"$tmp"
     else cat >"$tmp"; fi
     garantir_servidor
-    curl -s --max-time 300 -X POST --data-binary @"$tmp" "$URL/run"; echo
+    curl -s --max-time 300 -X POST --data-binary @"$tmp" "$URL/run${FIGMA_ARQUIVO:+?arquivo=$(printf %s "$FIGMA_ARQUIVO" | jq -sRr @uri)}"; echo
     rm -f "$tmp" ;;
   token)
     mkdir -p "$(dirname "$ENVF")"

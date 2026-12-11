@@ -7,8 +7,12 @@ import type { ServerWebSocket } from 'bun';
 const PORTA = 3055;
 const TEMPO_LIMITE_MS = 120_000;
 
+// Pode haver mais de um plugin aberto (um por arquivo). Os comandos vão para o último que deu sinal
+// (abriu, trocou de página ou de seleção), e o status mostra esse mesmo arquivo.
+const abertos = new Map<ServerWebSocket<unknown>, Record<string, unknown>>();
 let plugin: ServerWebSocket<unknown> | null = null;
 let contexto: Record<string, unknown> = {};
+const ativar = (ws: ServerWebSocket<unknown> | null) => { plugin = ws; contexto = ws ? abertos.get(ws) ?? {} : {}; };
 const pendentes = new Map<string, (r: unknown) => void>();
 
 Bun.serve({
@@ -24,11 +28,18 @@ Bun.serve({
     }
 
     if (url.pathname === '/status') {
-      return Response.json({ conectado: !!plugin, ...contexto });
+      return Response.json({ conectado: !!plugin, ...contexto, abertos: [...abertos.values()].map((c) => c.arquivo ?? '?') });
     }
 
     if (url.pathname === '/run' && req.method === 'POST') {
-      if (!plugin) {
+      // ?arquivo=Nome escolhe o plugin daquele arquivo quando há mais de um aberto
+      const pedido = url.searchParams.get('arquivo');
+      let alvo = plugin;
+      if (pedido) {
+        alvo = [...abertos].find(([, c]) => c.arquivo === pedido)?.[0] ?? null;
+        if (!alvo) return Response.json({ ok: false, error: `Nenhum plugin aberto no arquivo ${pedido}. Abertos: ${[...abertos.values()].map((c) => c.arquivo).join(', ') || 'nenhum'}` }, { status: 503 });
+      }
+      if (!alvo) {
         return Response.json(
           { ok: false, error: 'Plugin não conectado. Abra no Figma: Plugins > Development > Ponte Terminal' },
           { status: 503 },
@@ -42,7 +53,7 @@ Bun.serve({
           resolve({ ok: false, error: `Sem resposta em ${TEMPO_LIMITE_MS / 1000}s` });
         }, TEMPO_LIMITE_MS);
         pendentes.set(id, (r) => { clearTimeout(t); resolve(r); });
-        plugin!.send(JSON.stringify({ type: 'run', id, code }));
+        alvo!.send(JSON.stringify({ type: 'run', id, code }));
       });
       return Response.json(resposta);
     }
@@ -51,14 +62,16 @@ Bun.serve({
   },
   websocket: {
     open(ws) {
-      plugin = ws;
+      abertos.set(ws, {});
+      ativar(ws);
       console.log('plugin conectado');
     },
-    message(_ws, dados) {
+    message(ws, dados) {
       const msg = JSON.parse(String(dados));
       if (msg.type === 'hello') {
         const { type, ...resto } = msg;
-        contexto = resto;
+        abertos.set(ws, resto);
+        ativar(ws);
         console.log('arquivo:', contexto.arquivo, '| página:', contexto.pagina);
       } else if (msg.type === 'result') {
         const { type, id, ...resto } = msg;
@@ -67,11 +80,9 @@ Bun.serve({
       }
     },
     close(ws) {
-      if (plugin === ws) {
-        plugin = null;
-        contexto = {};
-        console.log('plugin desconectado');
-      }
+      abertos.delete(ws);
+      if (plugin === ws) ativar([...abertos.keys()].at(-1) ?? null);
+      console.log('plugin desconectado; ativo:', contexto.arquivo ?? 'nenhum');
     },
   },
 });
